@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin Pohon Sekolah</title>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top noprint"><div class="wrap wide"><h1>Admin Pohon Sekolah</h1>
+  <p>Perubahan tersimpan di browser ini saja. Agar tampil di situs, unduh trees.json lalu unggah ke GitHub.</p></div></header>
+<main><div class="wrap wide">
+  <div class="noprint">
+    <p id="status" class="msg" role="status" hidden></p>
+    <div class="bar">
+      <button class="btn pri" id="dl">Unduh trees.json</button>
+      <button class="btn" id="imp">Impor trees.json</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <button class="btn bad" id="reload">Muat ulang dari situs</button>
+    </div>
+    <div class="cols">
+      <aside>
+        <h2>Daftar pohon</h2>
+        <ul class="list" id="list"></ul>
+        <button class="btn" id="new">Tambah pohon baru</button>
+      </aside>
+
+      <form id="form" autocomplete="off">
+        <h2 id="ttl">Data pohon</h2>
+        <div class="g2">
+          <label>Kode pohon <input id="code" readonly></label>
+          <label>Nama sekolah <input id="school" placeholder="MAN Insan Cendekia Serpong"></label>
+        </div>
+        <div class="g2">
+          <label>Nama umum <input data-k="name" required placeholder="Trembesi"></label>
+          <label>Nama ilmiah <input data-k="sci" required placeholder="Samanea saman"></label>
+        </div>
+        <label>Famili <input data-k="family" placeholder="Fabaceae"></label>
+        <label>Manfaat ekologis <small>Satu manfaat per baris.</small><textarea data-k="benefits"></textarea></label>
+        <div class="g3">
+          <label>Tinggi (m) <input data-k="heightM" type="number" step="0.1" min="0.1"></label>
+          <label>Diameter batang (cm) <small>Setinggi dada (1,3 m)</small><input data-k="dbhCm" type="number" step="0.1" min="0.1"></label>
+          <label>Massa jenis kayu (g/cm³) <small>Kosong = 0,6</small><input data-k="woodDensity" type="number" step="0.01" min="0.1" max="1.2"></label>
+        </div>
+        <div class="est" id="est"></div>
+        <div class="g2">
+          <label>Latitude <input data-k="lat" type="number" step="any" min="-90" max="90"></label>
+          <label>Longitude <input data-k="lng" type="number" step="any" min="-180" max="180"></label>
+        </div>
+        <div><button type="button" class="btn" id="gps">Pakai lokasi saya sekarang</button></div>
+        <label>Foto pohon <small>Otomatis dikecilkan agar trees.json tetap ringan.</small><input id="photo" type="file" accept="image/*"></label>
+        <div><img id="prev" alt="Pratinjau foto" hidden><button type="button" class="btn" id="rmphoto" hidden>Hapus foto</button></div>
+        <label>Catatan internal <input data-k="notes"></label>
+        <div class="sticky">
+          <button class="btn pri" type="submit">Simpan pohon</button>
+          <button class="btn bad" type="button" id="del">Hapus pohon ini</button>
+          <span class="dirty" id="dirty" hidden>Belum disimpan</span>
+        </div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:36px">Papan nama QR</h2>
+    <label style="max-width:560px">Alamat situs setelah online <small>Contoh: https://username.github.io/pohon-sekolah/</small>
+      <input id="url" type="url" placeholder="https://username.github.io/pohon-sekolah/"></label>
+    <div class="bar"><button class="btn pri" id="qr">Buat QR semua pohon</button><button class="btn" id="print">Cetak</button></div>
+  </div>
+  <div id="sheet"></div>
+</div></main>
+
+<script src="shared.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const LS = 'pohonAdminData', LSURL = 'pohonSiteUrl';
+const $ = s => document.querySelector(s), K = [...document.querySelectorAll('[data-k]')];
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { } };
+const say = (m, k = '') => { const e = $('#status'); e.textContent = m; e.className = 'msg ' + k; e.hidden = !m; };
+let data = { school: '', trees: [] }, cur, isNew, photo = '', isDirty = false, unexported = false;
+
+const nextId = () => 'T' + String(Math.max(0, ...data.trees.map(t => parseInt(String(t.id).replace(/\D/g, ''), 10) || 0)) + 1).padStart(3, '0');
+const read = () => ({ id: cur.id, ...Object.fromEntries(K.map(e => [e.dataset.k, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value.trim()])), photo });
+const dirty = v => { isDirty = v; $('#dirty').hidden = !v; };
+const go = fn => (!isDirty || confirm('Perubahan yang belum disimpan akan hilang. Lanjutkan?')) && fn();
+
+function sync() {
+  $('#del').disabled = isNew;
+  ['#dl', '#qr', '#print'].forEach(s => $(s).disabled = !data.trees.length);
+  $('#list').innerHTML = data.trees.length
+    ? each(data.trees, (t, i) => html`<li><button type="button" data-i="${i}" aria-current="${!isNew && cur === t}"><b>${t.id}</b> ${t.name}<small>${t.sci}</small></button></li>`).raw
+    : '<li class="msg">Belum ada pohon. Isi formulir lalu simpan.</li>';
+}
+function est() {
+  const c = estimateCarbon(read());
+  $('#est').innerHTML = c ? html`Estimasi karbon tersimpan: <b>${fmtKg(c.co2)} CO₂e</b> (karbon: ${fmtKg(c.carbon)})` : 'Isi tinggi dan diameter batang untuk melihat estimasi karbon.';
+}
+function setPhoto(s) { photo = s; $('#prev').hidden = $('#rmphoto').hidden = !s; $('#prev').src = s || ''; }
+function openTree(t, fresh) {
+  cur = t; isNew = fresh; $('#ttl').textContent = fresh ? 'Pohon baru' : 'Ubah pohon ' + t.id;
+  $('#code').value = t.id; K.forEach(e => e.value = t[e.dataset.k] ?? '');
+  $('#photo').value = ''; setPhoto(t.photo || ''); est(); dirty(false); sync();
+}
+const edit = t => openTree(t, false), startNew = () => openTree({ id: nextId() }, true);
+function boot() { $('#school').value = data.school || ''; data.trees.length ? edit(data.trees[0]) : startNew(); }
+function save() {
+  data.school = $('#school').value.trim();
+  store(LS, JSON.stringify(data)); unexported = true;
+}
+async function pull() {
+  try { data = await (await fetch('trees.json', { cache: 'no-cache' })).json(); say('Data dimuat dari trees.json.', 'ok'); }
+  catch { data = { school: '', trees: [] }; say('trees.json tidak bisa dimuat. Buka halaman lewat http://localhost atau gunakan Impor.', 'err'); }
+  if (!Array.isArray(data.trees)) data.trees = [];
+}
+
+$('#list').onclick = e => { const b = e.target.closest('button'); if (b) go(() => edit(data.trees[b.dataset.i])); };
+$('#new').onclick = () => go(startNew);
+$('#form').oninput = () => { dirty(true); est(); };
+$('#form').onsubmit = e => {
+  e.preventDefault();
+  const t = read(); isNew ? data.trees.push(t) : Object.assign(cur, t);
+  save(); edit(isNew ? t : cur); say('Tersimpan. Unduh trees.json lalu unggah ke GitHub agar tampil di situs.', 'ok');
+};
+$('#del').onclick = () => {
+  if (!confirm(`Hapus ${cur.name} (${cur.id})?`)) return;
+  data.trees = data.trees.filter(t => t !== cur); save(); boot(); say('Pohon dihapus.', 'ok');
+};
+
+$('#gps').onclick = () => {
+  if (!navigator.geolocation) return say('Browser ini tidak mendukung GPS. Isi koordinat manual.', 'err');
+  const b = $('#gps'); b.disabled = true; say('Mencari lokasi…');
+  navigator.geolocation.getCurrentPosition(p => {
+    K.find(e => e.dataset.k === 'lat').value = p.coords.latitude.toFixed(6);
+    K.find(e => e.dataset.k === 'lng').value = p.coords.longitude.toFixed(6);
+    dirty(true); b.disabled = false; say(`Lokasi terisi (akurasi sekitar ${Math.round(p.coords.accuracy)} m).`, 'ok');
+  }, () => { b.disabled = false; say('Lokasi ditolak atau tidak tersedia. Isi koordinat manual (GPS butuh HTTPS atau localhost).', 'err'); }, { enableHighAccuracy: true, timeout: 15000 });
+};
+
+$('#photo').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onerror = () => say('File itu bukan gambar yang bisa dibaca.', 'err');
+  img.onload = () => {
+    const s = Math.min(1, 720 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = img.width * s; c.height = img.height * s;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    setPhoto(c.toDataURL('image/jpeg', .72)); dirty(true); URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+};
+$('#rmphoto').onclick = () => { setPhoto(''); $('#photo').value = ''; dirty(true); };
+
+$('#dl').onclick = () => {
+  data.school = $('#school').value.trim();
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'trees.json' });
+  a.click(); URL.revokeObjectURL(a.href); unexported = false; say('trees.json diunduh. Unggah ke GitHub untuk menerbitkan.', 'ok');
+};
+$('#imp').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.trees)) throw 0; data = d; save(); boot(); say('trees.json diimpor.', 'ok'); }
+  catch { say('File tidak valid. Pilih trees.json yang benar.', 'err'); }
+};
+$('#reload').onclick = async () => {
+  if (!confirm('Buang perubahan di browser ini dan muat ulang trees.json dari situs?')) return;
+  store(LS, ''); unexported = false; await pull(); boot();
+};
+addEventListener('beforeunload', e => { if (unexported || isDirty) e.preventDefault(); });
+
+$('#url').value = store(LSURL) || '';
+$('#qr').onclick = () => {
+  let b = $('#url').value.trim().replace(/index\.html$/, '');
+  if (!/^https?:\/\//.test(b)) return say('Isi alamat situs yang diawali https:// terlebih dahulu.', 'err');
+  b = b.replace(/\/?$/, '/'); store(LSURL, $('#url').value.trim());
+  $('#sheet').replaceChildren(...data.trees.map(t => {
+    const d = document.createElement('div'); d.className = 'plate';
+    d.innerHTML = html`<div class="qr"></div><div class="nm">${t.name}</div><div class="sc">${t.sci}</div><div>${t.id}</div>`;
+    new QRCode(d.firstChild, { text: b + '?id=' + encodeURIComponent(t.id), width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+    setTimeout(() => { const c = d.querySelector('canvas'); if (c) d.append(Object.assign(document.createElement('a'), { textContent: 'Unduh PNG', href: c.toDataURL(), download: `qr-${t.id}.png` })); }, 50);
+    return d;
+  }));
+  say(`${data.trees.length} QR dibuat. Uji dengan kamera HP sebelum dicetak.`, 'ok');
+};
+$('#print').onclick = () => $('#sheet').children.length ? print() : say('Klik "Buat QR semua pohon" dulu.', 'err');
+
+(async () => {
+  const s = store(LS);
+  if (s) { try { data = JSON.parse(s); } catch { } }
+  if (!s || !Array.isArray(data.trees)) await pull();
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+{
+  "school": "MAN Insan Cendekia Serpong",
+  "trees": [
+    {
+      "id": "T001",
+      "name": "Trembesi",
+      "sci": "Samanea saman",
+      "family": "Fabaceae",
+      "benefits": "Tajuk lebar memberi naungan teduh dan menurunkan suhu di bawahnya.\nAkar bersimbiosis dengan bakteri pengikat nitrogen yang menyuburkan tanah.\nBunga dan polongnya menjadi sumber makanan serangga dan burung.",
+      "heightM": 15,
+      "dbhCm": 60,
+      "woodDensity": 0.5,
+      "lat": -6.3481,
+      "lng": 106.6755,
+      "photo": "",
+      "notes": "DATA CONTOH. Ganti dengan hasil pengukuran sebenarnya."
+    },
+    {
+      "id": "T002",
+      "name": "Mahoni",
+      "sci": "Swietenia mahagoni",
+      "family": "Meliaceae",
+      "benefits": "Tajuk rapat dan selalu hijau membantu menjerap debu dan polutan udara.\nAkar yang dalam menahan tanah dan membantu air meresap.",
+      "heightM": 12,
+      "dbhCm": 35,
+      "woodDensity": 0.55,
+      "lat": -6.3484,
+      "lng": 106.6759,
+      "photo": "",
+      "notes": "DATA CONTOH. Ganti dengan hasil pengukuran sebenarnya."
+    },
+    {
+      "id": "T003",
+      "name": "Ketapang",
+      "sci": "Terminalia catappa",
+      "family": "Combretaceae",
+      "benefits": "Cabang bertingkat memberi naungan dan tempat bertengger burung.\nDaun besar yang gugur menjadi serasah yang menyuburkan tanah.",
+      "heightM": 9,
+      "dbhCm": 28,
+      "woodDensity": 0.5,
+      "lat": -6.3478,
+      "lng": 106.6751,
+      "photo": "",
+      "notes": "DATA CONTOH. Ganti dengan hasil pengukuran sebenarnya."
+    }
+  ]
+}

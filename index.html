@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ensiklopedia Pohon Sekolah</title>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a href="index.html"><h1>Ensiklopedia Pohon Sekolah</h1></a>
+  <p id="school"></p>
+</div></header>
+<main><div class="wrap" id="app" aria-live="polite"></div></main>
+<footer><div class="wrap">Angka karbon adalah estimasi dari diameter batang, tinggi, dan massa jenis kayu, bukan hasil pengukuran langsung.</div></footer>
+
+<script src="shared.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const app = document.getElementById('app');
+const id = new URLSearchParams(location.search).get('id');
+const note = (m, k = 'err') => app.innerHTML = html`<p class="msg ${k}">${m}</p><p><a href="index.html">Lihat semua pohon</a></p>`;
+
+app.innerHTML = '<div class="sk" style="height:56px"></div><div class="sk" style="height:340px;margin-top:16px"></div>';
+fetch('trees.json', { cache: 'no-cache' })
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(init, () => note('Data pohon tidak bisa dimuat. Buka situs lewat alamat web, dan pastikan trees.json satu folder dengan index.html.'));
+
+function init(d) {
+  document.getElementById('school').textContent = d.school || '';
+  const trees = (d.trees || []).slice().sort((a, b) => a.id.localeCompare(b.id));
+  trees.forEach(t => t.c = estimateCarbon(t));
+  const total = trees.reduce((s, t) => s + (t.c?.co2 || 0), 0);
+  if (!trees.length) return note('Belum ada pohon tercatat. Tambahkan lewat admin.html.', '');
+  if (!id) return list(trees, total);
+  const i = trees.findIndex(t => t.id === id);
+  i < 0 ? note('Pohon dengan kode ' + id + ' tidak ditemukan.') : tree(trees, i, total);
+}
+
+function list(trees, total) {
+  app.innerHTML = html`<p class="total">${trees.length} pohon tercatat${total ? raw(html`, menyimpan sekitar <b>${fmtKg(total)} CO₂e</b>`) : ''}.</p>
+    <label class="sr" for="q">Cari pohon</label>
+    <input id="q" type="search" placeholder="Cari nama atau kode pohon" style="max-width:420px">
+    <ul class="rows" id="rows"></ul>`;
+  const rows = document.getElementById('rows');
+  const draw = q => {
+    const hit = trees.filter(t => `${t.name} ${t.sci} ${t.id}`.toLowerCase().includes(q.trim().toLowerCase()));
+    rows.innerHTML = hit.length ? html`${each(hit, t => html`<li><a href="?id=${t.id}">
+      ${t.photo ? raw(html`<img class="th" src="${t.photo}" alt="">`) : raw(html`<span class="th">${t.id}</span>`)}
+      <span><span class="nm">${t.name}</span><br><span class="sc">${t.sci}</span></span>
+      <span class="co">${t.c ? raw(html`<b>${fmtKg(t.c.co2)}</b>CO₂e`) : ''}</span></a></li>`)}`
+      : html`<li class="msg">Tidak ada pohon yang cocok dengan “${q}”.</li>`;
+  };
+  draw('');
+  document.getElementById('q').oninput = e => draw(e.target.value);
+}
+
+function tree(trees, i, total) {
+  const t = trees[i], c = t.c, pos = [t.lat, t.lng].map(parseFloat), hasPos = pos.every(isFinite);
+  const ben = String(t.benefits || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const fact = (k, v) => v ? raw(html`<div><dt>${k}</dt><dd>${v}</dd></div>`) : '';
+  const share = c && total ? c.co2 / total * 100 : 0;
+  const prev = trees[i - 1], next = trees[i + 1];
+  document.title = `${t.name} (${t.sci}) | Pohon Sekolah`;
+
+  app.innerHTML = html`<p><a href="index.html">Semua pohon</a></p>
+  <article class="label">
+    <div class="lt"><span>Label spesimen</span><b>${t.id}</b></div>
+    ${t.photo ? raw(html`<img class="pic" src="${t.photo}" alt="Foto pohon ${t.name}">`) : raw('<div class="pic">Foto belum ditambahkan</div>')}
+    <div class="body">
+      <h2>${t.name}</h2>
+      <p class="sci">${t.sci}</p>
+      ${c ? raw(html`<div class="carbon"><div class="n">${fmtKg(c.co2)}</div>
+        <p>CO₂ tersimpan di batang, cabang, daun, dan akar pohon ini (estimasi).</p>
+        <div class="share" role="img" aria-label="${Math.round(share)} persen dari total"><i style="width:${Math.max(2, share)}%"></i></div>
+        <p>${share < 1 ? 'Kurang dari 1' : Math.round(share) + '%'} dari total karbon seluruh pohon yang tercatat.</p></div>`)
+        : raw('<p class="msg" style="margin-top:22px">Estimasi karbon belum tersedia karena tinggi atau diameter batang belum diisi.</p>')}
+      <dl>${fact('Famili', t.family)}${fact('Tinggi', t.heightM && t.heightM + ' m')}${fact('Diameter batang', t.dbhCm && t.dbhCm + ' cm (setinggi dada)')}${fact('Karbon (C)', c && fmtKg(c.carbon))}</dl>
+      ${ben.length ? raw(html`<h3>Manfaat ekologis</h3><ul class="ben">${each(ben, b => html`<li>${b}</li>`)}</ul>`) : ''}
+      <h3>Lokasi di sekolah</h3>
+      ${hasPos ? raw(html`<div id="map" role="img" aria-label="Peta lokasi pohon"></div>
+        <p><a href="https://www.google.com/maps?q=${pos[0]},${pos[1]}">Buka di Google Maps</a></p>`) : raw('<p class="msg">Lokasi pohon ini belum dicatat.</p>')}
+      ${c ? raw(html`<details><summary>Bagaimana angka karbon dihitung?</summary><ol>
+        <li>Biomassa di atas tanah ≈ ${fmtKg(c.agb)} (model Chave dkk. 2014, massa jenis kayu ${t.woodDensity || 0.6} g/cm³).</li>
+        <li>Ditambah akar (sekitar 26%): biomassa total ≈ ${fmtKg(c.biomass)}.</li>
+        <li>Karbon = 47% biomassa ≈ ${fmtKg(c.carbon)}.</li>
+        <li>CO₂e = karbon × 44/12 ≈ ${fmtKg(c.co2)}.</li></ol>
+        <p>Hasil sebenarnya bergantung pada spesies, umur, dan kondisi pohon.</p></details>`) : ''}
+    </div>
+  </article>
+  <nav class="pn" aria-label="Pohon lain">
+    ${prev ? raw(html`<a href="?id=${prev.id}">Sebelumnya: ${prev.name}</a>`) : raw('<span></span>')}
+    ${next ? raw(html`<a href="?id=${next.id}">Berikutnya: ${next.name}</a>`) : ''}
+  </nav>`;
+
+  if (hasPos && window.L) {
+    const map = L.map('map', { scrollWheelZoom: false }).setView(pos, 18);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    L.marker(pos).addTo(map).bindPopup(esc(t.name));
+  }
+}
+</script>
+</body>
+</html>
