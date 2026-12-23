@@ -3,104 +3,210 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f1c10">
 <title>Ensiklopedia Pohon Sekolah</title>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="book.css">
 </head>
-<body>
-<header class="top"><div class="wrap">
-  <a href="index.html"><h1>Ensiklopedia Pohon Sekolah</h1></a>
-  <p id="school"></p>
-</div></header>
-<main><div class="wrap" id="app" aria-live="polite"></div></main>
-<footer><div class="wrap">Angka karbon adalah estimasi dari diameter batang, tinggi, dan massa jenis kayu, bukan hasil pengukuran langsung.</div></footer>
+<body class="book-page">
+<main class="stage">
+  <div class="book" id="book">
+    <div class="cover" id="cover">
+      <div class="face front">
+        <svg class="rings" viewBox="0 0 170 170" aria-hidden="true" focusable="false"><g stroke-width="1.6"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="66" opacity=".85"/><circle cx="85" cy="85" r="55"/><circle cx="85" cy="85" r="43" opacity=".8"/><circle cx="85" cy="85" r="32"/><circle cx="85" cy="85" r="21" opacity=".8"/><circle cx="85" cy="85" r="10"/></g></svg>
+        <h1>Ensiklopedia Pohon Sekolah</h1>
+        <p class="sch" id="school"></p>
+        <button class="gold" id="openBtn" type="button">Buka buku</button>
+      </div>
+      <div class="face back"></div>
+    </div>
+
+    <div class="spread" id="spread" inert>
+      <section class="page page-l" aria-labelledby="hl">
+        <p class="run"><span>Daftar isi</span><span>Koleksi</span></p>
+        <h2 id="hl" tabindex="-1">Koleksi pohon</h2>
+        <label class="sr" for="q">Cari pohon</label>
+        <input id="q" type="search" placeholder="Cari nama atau kode pohon">
+        <div id="car"></div>
+        <p class="folio">Koleksi</p>
+      </section>
+      <section class="page page-r" id="right" aria-label="Entri pohon"></section>
+    </div>
+  </div>
+  <p class="note">Angka karbon adalah estimasi dari diameter batang, tinggi, dan massa jenis kayu, bukan hasil pengukuran langsung.</p>
+  <p id="live" class="sr" role="status"></p>
+</main>
 
 <script src="shared.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
-const app = document.getElementById('app');
-const id = new URLSearchParams(location.search).get('id');
-const note = (m, k = 'err') => app.innerHTML = html`<p class="msg ${k}">${m}</p><p><a href="index.html">Lihat semua pohon</a></p>`;
+const $ = s => document.querySelector(s), book = $('#book'), right = $('#right');
+const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches, narrow = () => innerWidth < 900;
+const pos = t => [t.lat, t.lng].map(parseFloat), hasPos = t => pos(t).every(isFinite);
+let trees = null, sel = new URLSearchParams(location.search).get('id'), missing = null, total = 0, failed = false, map, marks = {};
 
-app.innerHTML = '<div class="sk" style="height:56px"></div><div class="sk" style="height:340px;margin-top:16px"></div>';
+/* ---------- book ---------- */
+function setOpen() { book.classList.add('open'); $('#spread').inert = false; $('#cover').inert = true; }
+if (sel) { book.classList.add('instant'); setOpen(); requestAnimationFrame(() => requestAnimationFrame(() => book.classList.remove('instant'))); }
+$('#openBtn').onclick = () => { setOpen(); setTimeout(() => $('#hl').focus({ preventScroll: true }), reduce ? 0 : 900); };
+
+/* ---------- data ---------- */
 fetch('trees.json', { cache: 'no-cache' })
   .then(r => r.ok ? r.json() : Promise.reject())
-  .then(init, () => note('Data pohon tidak bisa dimuat. Buka situs lewat alamat web, dan pastikan trees.json satu folder dengan index.html.'));
+  .then(d => {
+    $('#school').textContent = d.school || '';
+    trees = (d.trees || []).slice().sort((a, b) => a.id.localeCompare(b.id));
+    trees.forEach(t => t.c = estimateCarbon(t));
+    total = trees.reduce((s, t) => s + (t.c?.co2 || 0), 0);
+    if (sel && !trees.some(t => t.id === sel)) { missing = sel; sel = null; }
+    drawCar(); drawPage();
+  }, () => { failed = true; drawCar(); drawPage(); });
+drawCar(); drawPage();
 
-function init(d) {
-  document.getElementById('school').textContent = d.school || '';
-  const trees = (d.trees || []).slice().sort((a, b) => a.id.localeCompare(b.id));
-  trees.forEach(t => t.c = estimateCarbon(t));
-  const total = trees.reduce((s, t) => s + (t.c?.co2 || 0), 0);
-  if (!trees.length) return note('Belum ada pohon tercatat. Tambahkan lewat admin.html.', '');
-  if (!id) return list(trees, total);
-  const i = trees.findIndex(t => t.id === id);
-  i < 0 ? note('Pohon dengan kode ' + id + ' tidak ditemukan.') : tree(trees, i, total);
+/* ---------- carousel (left page) ---------- */
+function drawCar() {
+  const box = $('#car'), raw_q = $('#q').value.trim(), f = raw_q.toLowerCase();
+  if (!trees) { box.innerHTML = failed ? '<p class="msg err" style="margin-top:16px">Data pohon tidak bisa dimuat.</p>' : '<div class="sk" style="height:250px;margin-top:16px"></div>'; return; }
+  if (!trees.length) { box.innerHTML = '<p class="msg" style="margin-top:16px">Belum ada pohon tercatat. Tambahkan lewat admin.html.</p>'; return; }
+  const hit = trees.filter(t => `${t.name} ${t.sci} ${t.id}`.toLowerCase().includes(f));
+  box.innerHTML = hit.length ? html`<div class="car-bar"><span id="cnt"></span><span>
+      <button class="nav" type="button" data-s="-1" aria-label="Geser ke kiri">‹</button>
+      <button class="nav" type="button" data-s="1" aria-label="Geser ke kanan">›</button></span></div>
+    <ul class="track" aria-label="Koleksi pohon">${each(hit, t => html`<li><button class="tc" type="button" data-id="${t.id}" aria-current="${t.id === sel}">
+      ${t.photo ? raw(html`<img class="im" src="${t.photo}" alt="">`) : raw(html`<span class="im">${t.id}</span>`)}
+      <span class="nm">${t.name}</span><span class="sc">${t.sci}</span>
+      <span class="co">${t.c ? fmtKg(t.c.co2) + ' CO₂e' : 'Belum diukur'}</span></button></li>`)}</ul>`
+    : html`<p class="msg" style="margin-top:16px">Tidak ada pohon yang cocok dengan “${raw_q}”.</p>`;
+  const tr = $('.track'); if (tr) { tr.onscroll = count; count(); }
 }
-
-function list(trees, total) {
-  app.innerHTML = html`<p class="total">${trees.length} pohon tercatat${total ? raw(html`, menyimpan sekitar <b>${fmtKg(total)} CO₂e</b>`) : ''}.</p>
-    <label class="sr" for="q">Cari pohon</label>
-    <input id="q" type="search" placeholder="Cari nama atau kode pohon" style="max-width:420px">
-    <ul class="rows" id="rows"></ul>`;
-  const rows = document.getElementById('rows');
-  const draw = q => {
-    const hit = trees.filter(t => `${t.name} ${t.sci} ${t.id}`.toLowerCase().includes(q.trim().toLowerCase()));
-    rows.innerHTML = hit.length ? html`${each(hit, t => html`<li><a href="?id=${t.id}">
-      ${t.photo ? raw(html`<img class="th" src="${t.photo}" alt="">`) : raw(html`<span class="th">${t.id}</span>`)}
-      <span><span class="nm">${t.name}</span><br><span class="sc">${t.sci}</span></span>
-      <span class="co">${t.c ? raw(html`<b>${fmtKg(t.c.co2)}</b>CO₂e`) : ''}</span></a></li>`)}`
-      : html`<li class="msg">Tidak ada pohon yang cocok dengan “${q}”.</li>`;
-  };
-  draw('');
-  document.getElementById('q').oninput = e => draw(e.target.value);
+function count() {
+  const tr = $('.track'), c = $('#cnt'); if (!tr || !c) return;
+  const w = tr.firstElementChild.offsetWidth + 16;
+  c.textContent = `Pohon ${Math.min(Math.round(tr.scrollLeft / w) + 1, tr.children.length)} dari ${tr.children.length}`;
 }
+$('#q').oninput = drawCar;
 
-function tree(trees, i, total) {
-  const t = trees[i], c = t.c, pos = [t.lat, t.lng].map(parseFloat), hasPos = pos.every(isFinite);
+/* ---------- right page: introduction or entry ---------- */
+function intro() {
+  return html`<p class="run"><span>Pengantar</span><span>Ensiklopedia</span></p>
+  <h2>Selamat datang di ensiklopedia pohon sekolah kita.</h2>
+  <p class="lead" style="margin-top:14px">${trees.length} pohon tercatat${total ? raw(html`, menyimpan sekitar <b class="hl">${fmtKg(total)} CO₂e</b>`) : ''}.</p>
+  ${missing ? raw(html`<p class="msg err" style="margin:14px 0">Pohon dengan kode ${missing} tidak ditemukan. Pilih dari koleksi.</p>`) : ''}
+  <p style="margin-top:14px">Setiap pohon punya label QR. Pindai labelnya, atau pilih satu pohon dari koleksi, dan halaman ini berubah menjadi entri tentang pohon itu.</p>
+  <div class="acts"><button class="btn pri" type="button" data-open="map">Buka peta kampus</button><button class="btn" type="button" data-open="method">Cara menghitung karbon</button></div>
+  <p class="folio">Pengantar</p>`;
+}
+function entry(t) {
+  const c = t.c, i = trees.indexOf(t), pv = trees[i - 1], nx = trees[i + 1], share = c && total ? c.co2 / total * 100 : 0;
   const ben = String(t.benefits || '').split('\n').map(s => s.trim()).filter(Boolean);
   const fact = (k, v) => v ? raw(html`<div><dt>${k}</dt><dd>${v}</dd></div>`) : '';
-  const share = c && total ? c.co2 / total * 100 : 0;
-  const prev = trees[i - 1], next = trees[i + 1];
-  document.title = `${t.name} (${t.sci}) | Pohon Sekolah`;
-
-  app.innerHTML = html`<p><a href="index.html">Semua pohon</a></p>
-  <article class="label">
-    <div class="lt"><span>Label spesimen</span><b>${t.id}</b></div>
-    ${t.photo ? raw(html`<img class="pic" src="${t.photo}" alt="Foto pohon ${t.name}">`) : raw('<div class="pic">Foto belum ditambahkan</div>')}
-    <div class="body">
-      <h2>${t.name}</h2>
-      <p class="sci">${t.sci}</p>
-      ${c ? raw(html`<div class="carbon"><div class="n">${fmtKg(c.co2)}</div>
-        <p>CO₂ tersimpan di batang, cabang, daun, dan akar pohon ini (estimasi).</p>
-        <div class="share" role="img" aria-label="${Math.round(share)} persen dari total"><i style="width:${Math.max(2, share)}%"></i></div>
-        <p>${share < 1 ? 'Kurang dari 1' : Math.round(share) + '%'} dari total karbon seluruh pohon yang tercatat.</p></div>`)
-        : raw('<p class="msg" style="margin-top:22px">Estimasi karbon belum tersedia karena tinggi atau diameter batang belum diisi.</p>')}
-      <dl>${fact('Famili', t.family)}${fact('Tinggi', t.heightM && t.heightM + ' m')}${fact('Diameter batang', t.dbhCm && t.dbhCm + ' cm (setinggi dada)')}${fact('Karbon (C)', c && fmtKg(c.carbon))}</dl>
-      ${ben.length ? raw(html`<h3>Manfaat ekologis</h3><ul class="ben">${each(ben, b => html`<li>${b}</li>`)}</ul>`) : ''}
-      <h3>Lokasi di sekolah</h3>
-      ${hasPos ? raw(html`<div id="map" role="img" aria-label="Peta lokasi pohon"></div>
-        <p><a href="https://www.google.com/maps?q=${pos[0]},${pos[1]}">Buka di Google Maps</a></p>`) : raw('<p class="msg">Lokasi pohon ini belum dicatat.</p>')}
-      ${c ? raw(html`<details><summary>Bagaimana angka karbon dihitung?</summary><ol>
-        <li>Biomassa di atas tanah ≈ ${fmtKg(c.agb)} (model Chave dkk. 2014, massa jenis kayu ${t.woodDensity || 0.6} g/cm³).</li>
-        <li>Ditambah akar (sekitar 26%): biomassa total ≈ ${fmtKg(c.biomass)}.</li>
-        <li>Karbon = 47% biomassa ≈ ${fmtKg(c.carbon)}.</li>
-        <li>CO₂e = karbon × 44/12 ≈ ${fmtKg(c.co2)}.</li></ol>
-        <p>Hasil sebenarnya bergantung pada spesies, umur, dan kondisi pohon.</p></details>`) : ''}
-    </div>
-  </article>
-  <nav class="pn" aria-label="Pohon lain">
-    ${prev ? raw(html`<a href="?id=${prev.id}">Sebelumnya: ${prev.name}</a>`) : raw('<span></span>')}
-    ${next ? raw(html`<a href="?id=${next.id}">Berikutnya: ${next.name}</a>`) : ''}
-  </nav>`;
-
-  if (hasPos && window.L) {
-    const map = L.map('map', { scrollWheelZoom: false }).setView(pos, 18);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
-    L.marker(pos).addTo(map).bindPopup(esc(t.name));
-  }
+  return html`<p class="run"><span>Entri ${t.id}</span><span>${t.family || ''}</span></p>
+  ${t.photo ? raw(html`<div class="plate"><img src="${t.photo}" alt="Foto pohon ${t.name}"></div>`) : raw('<div class="plate empty">Foto belum ditambahkan</div>')}
+  <h2 class="nameh">${t.name}</h2><p class="sci">${t.sci}</p>
+  ${c ? raw(html`<div class="carbon"><div class="n">${fmtKg(c.co2)}</div><p>CO₂ tersimpan di batang, cabang, daun, dan akar pohon ini (estimasi).</p>
+    <div class="share" role="img" aria-label="${Math.round(share)} persen dari total"><i style="width:${Math.max(2, share)}%"></i></div>
+    <p>${share < 1 ? 'Kurang dari 1' : Math.round(share) + '%'} dari total karbon seluruh pohon yang tercatat.</p></div>`)
+    : raw('<p class="msg" style="margin-top:20px">Estimasi karbon belum tersedia karena tinggi atau diameter batang belum diisi.</p>')}
+  <dl>${fact('Tinggi', t.heightM && t.heightM + ' m')}${fact('Diameter batang', t.dbhCm && t.dbhCm + ' cm (setinggi dada)')}${fact('Karbon (C)', c && fmtKg(c.carbon))}</dl>
+  ${ben.length ? raw(html`<h3>Manfaat ekologis</h3><ul class="ben">${each(ben, b => html`<li>${b}</li>`)}</ul>`) : ''}
+  <div class="acts"><button class="btn pri" type="button" data-open="map" ${hasPos(t) ? '' : 'disabled title="Lokasi belum dicatat"'}>Lihat di peta</button><button class="btn" type="button" data-open="method">Cara menghitung</button></div>
+  <nav class="pn" aria-label="Entri lain">${pv ? raw(html`<button class="lnk" type="button" data-id="${pv.id}">Sebelumnya: ${pv.name}</button>`) : raw('<span></span>')}${nx ? raw(html`<button class="lnk" type="button" data-id="${nx.id}">Berikutnya: ${nx.name}</button>`) : ''}</nav>
+  <p class="folio">${t.id}</p>`;
 }
+function drawPage() {
+  const t = trees?.find(x => x.id === sel);
+  right.innerHTML = !trees
+    ? (failed ? '<p class="msg err">Data pohon tidak bisa dimuat. Buka situs lewat alamat web dan pastikan trees.json satu folder dengan index.html.</p>'
+      : '<div class="sk" style="height:56px"></div><div class="sk" style="height:320px;margin-top:16px"></div>')
+    : t ? entry(t) : intro();
+  if (trees) { right.classList.remove('turn'); void right.offsetWidth; right.classList.add('turn'); }
+  document.title = t ? `${t.name} (${t.sci}) | Ensiklopedia Pohon` : 'Ensiklopedia Pohon Sekolah';
+}
+function pick(id) {
+  sel = id; missing = null;
+  history.replaceState(null, '', id ? '?id=' + encodeURIComponent(id) : location.pathname);
+  drawPage();
+  document.querySelectorAll('.tc').forEach(b => b.setAttribute('aria-current', b.dataset.id === sel));
+  $('.tc[aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  $('#live').textContent = trees.find(t => t.id === id)?.name ? 'Menampilkan ' + trees.find(t => t.id === id).name : '';
+  syncWins();
+  if (narrow()) right.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
+/* ---------- floating windows ---------- */
+let z = 50; const wins = {};
+function win(id, title, body, live, after) {
+  let el = wins[id];
+  if (!el) {
+    el = wins[id] = document.createElement('section');
+    el.className = 'win'; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', title);
+    const off = Object.keys(wins).length * 36;
+    el.style.cssText = `left:${Math.max(16, innerWidth - 440 - off)}px;top:${96 + off}px`;
+    el.innerHTML = html`<header><h3>${title}</h3><button type="button" class="x" aria-label="Tutup ${title}">×</button></header><div class="wb"></div>`;
+    document.body.append(el);
+    const hd = el.firstChild;
+    hd.onpointerdown = e => {
+      if (e.target.closest('button') || innerWidth < 820) return;
+      const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      hd.setPointerCapture(e.pointerId);
+      hd.onpointermove = m => { el.style.left = Math.min(innerWidth - 120, Math.max(0, m.clientX - dx)) + 'px'; el.style.top = Math.min(innerHeight - 48, Math.max(0, m.clientY - dy)) + 'px'; };
+      hd.onpointerup = () => { hd.onpointermove = hd.onpointerup = null; };
+    };
+    const close = () => { el.hidden = true; el.opener?.focus(); };
+    el.querySelector('.x').onclick = close;
+    el.onkeydown = e => e.key === 'Escape' && close();
+    el.onpointerdown = () => el.style.zIndex = ++z;
+    el.body = body; el.live = live; el.querySelector('.wb').innerHTML = body();
+  } else if (el.live) el.querySelector('.wb').innerHTML = body();
+  el.opener = document.activeElement; el.hidden = false; el.style.zIndex = ++z; el.focus({ preventScroll: true });
+  after?.();
+}
+function methodBody() {
+  const t = trees.find(x => x.id === sel), c = t?.c;
+  const steps = [
+    ['Biomassa di atas tanah', 'Model Chave dkk. (2014) dari diameter batang, tinggi, dan massa jenis kayu.', c && fmtKg(c.agb)],
+    ['Akar', 'Ditambah sekitar 26% dari biomassa di atas tanah.', c && fmtKg(c.biomass) + ' total'],
+    ['Karbon', '47% dari biomassa kering adalah karbon (standar IPCC).', c && fmtKg(c.carbon)],
+    ['CO₂ ekuivalen', 'Karbon dikalikan 44/12.', c && fmtKg(c.co2)]];
+  return html`<p>Angka karbon dihitung dari ukuran pohon, bukan ditebak.</p>
+  <ol class="steps">${each(steps, ([a, b, v]) => html`<li><b>${a}.</b> ${b}${v ? raw(html` <b class="hl">${t.name}: ${v}</b>`) : ''}</li>`)}</ol>
+  <p class="hint">${c ? 'Ini estimasi. Hasil sebenarnya bergantung pada spesies, umur, dan kondisi pohon.' : 'Pilih pohon yang sudah punya tinggi dan diameter untuk melihat angkanya.'}</p>`;
+}
+function mapBody() {
+  return trees.some(hasPos)
+    ? '<div id="mapbox"><div id="map" role="region" aria-label="Peta lokasi pohon"></div><p class="hint">Ketuk titik untuk memilih pohon. Titik kuning adalah pohon yang sedang dibuka.</p></div>'
+    : '<p class="msg">Belum ada pohon dengan koordinat. Isi latitude dan longitude di admin.html.</p>';
+}
+function mountMap() {
+  const el = $('#map'); if (!el || map) return;
+  if (!window.L) { $('#mapbox').innerHTML = '<p class="msg err">Peta tidak bisa dimuat. Periksa koneksi internet.</p>'; return; }
+  const pts = trees.filter(hasPos);
+  map = L.map(el, { scrollWheelZoom: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  pts.forEach(t => marks[t.id] = L.circleMarker(pos(t), { weight: 3, color: '#2a1d12', fillOpacity: 1 }).addTo(map).bindTooltip(t.name).on('click', () => pick(t.id)));
+  setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(pts.map(pos)).pad(.4), { maxZoom: 18 }); paintMap(); }, 60);
+}
+function paintMap() {
+  Object.entries(marks).forEach(([id, m]) => { const on = id === sel; m.setStyle({ fillColor: on ? '#e8b64c' : '#3f6b3a' }); m.setRadius(on ? 13 : 9); if (on) { m.bringToFront(); map.panTo(m.getLatLng()); } });
+}
+function syncWins() {
+  if (wins.method && !wins.method.hidden) wins.method.querySelector('.wb').innerHTML = methodBody();
+  if (map) paintMap();
+}
+const openers = {
+  method: () => win('method', 'Cara menghitung karbon', methodBody, true),
+  map: () => win('map', 'Peta kampus', mapBody, false, mountMap)
+};
+
+/* ---------- one click handler for everything ---------- */
+document.addEventListener('click', e => {
+  const id = e.target.closest('[data-id]'), op = e.target.closest('[data-open]'), sc = e.target.closest('[data-s]');
+  if (id) pick(id.dataset.id);
+  else if (op) { openers[op.dataset.open](); if (op.dataset.open === 'map') setTimeout(() => map && paintMap(), 120); }
+  else if (sc) { const tr = $('.track'); tr.scrollBy({ left: sc.dataset.s * (tr.firstElementChild.offsetWidth + 16) * 1.5, behavior: reduce ? 'auto' : 'smooth' }); }
+});
 </script>
 </body>
 </html>
