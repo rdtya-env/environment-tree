@@ -42,6 +42,34 @@
       "lng": 106.6751,
       "photo": "",
       "notes": "DATA CONTOH. Ganti dengan hasil pengukuran sebenarnya."
+    },
+    {
+      "id": "T004",
+      "name": "Mangga",
+      "sci": "Mangifera indica",
+      "family": "Anacardiaceae",
+      "benefits": "Pohon ini berperan penting sebagai peneduh dan penyejuk iklim mikro berkat tajuknya yang rimbun serta bersifat hijau abadi (evergreen). Sistem perakaran tunggangnya yang dalam (hingga 5–6 meter) efektif mencegah erosi tanah dan menjaga cadangan air. Selain itu, bunganya menjadi sumber nektar bagi serangga penyerbuk (lebah dan kupu-kupu), buah serta tajuknya menjadi sumber pakan dan habitat bagi burung maupun mamalia kecil, serta guguran daunnya menyumbang bahan organik untuk kesuburan tanah.",
+      "heightM": 20,
+      "dbhCm": 80,
+      "woodDensity": 0.68,
+      "lat": "",
+      "lng": "",
+      "notes": "",
+      "photo": ""
+    },
+    {
+      "id": "T005",
+      "name": "Sukun",
+      "sci": "Artocarpus altilis",
+      "family": "Moraceae",
+      "benefits": "Tajuknya yang lebar dengan daun berukuran besar sangat efektif sebagai pohon peneduh, penyejuk suhu lingkungan, dan penyerap polusi udara. Sistem perakarannya yang kuat mampu menahan laju erosi tanah, mencegah tanah longsor, serta menjaga tata air tanah (konservasi air). Selain itu, guguran daunnya cepat terurai menjadi kompos alami yang menyuburkan tanah, sementara tajuk serta buahnya menjadi habitat dan sumber pakan bagi berbagai satwa liar (seperti burung, kelelawar, dan serangga).",
+      "heightM": 20,
+      "dbhCm": 60,
+      "woodDensity": 0.5,
+      "lat": "",
+      "lng": "",
+      "notes": "",
+      "photo": ""
     }
   ]
 }
