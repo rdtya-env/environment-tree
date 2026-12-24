@@ -12,6 +12,7 @@
 </head>
 <body class="book-page">
 <main class="stage">
+  <div class="topbar"><button id="snd" class="snd" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="w" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg><span id="sndTxt">Suara nyala</span></button></div>
   <div class="book" id="book">
     <div class="cover" id="cover">
       <div class="face front">
@@ -27,11 +28,13 @@
 
     <div class="spread" id="spread" inert>
       <section class="page page-l" aria-labelledby="hl">
+        <div class="lp">
         <p class="run"><span>Daftar isi</span><span>Koleksi</span></p>
         <h2 id="hl" tabindex="-1">Koleksi pohon</h2>
         <label class="sr" for="q">Cari pohon</label>
         <input id="q" type="search" placeholder="Cari nama atau kode pohon">
         <div id="car"></div>
+        </div>
         <p class="folio">Koleksi</p>
       </section>
       <section class="page page-r" id="right" aria-label="Entri pohon"></section>
@@ -49,10 +52,59 @@ const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches, narrow = (
 const pos = t => [t.lat, t.lng].map(parseFloat), hasPos = t => pos(t).every(isFinite);
 let trees = null, sel = new URLSearchParams(location.search).get('id'), missing = null, total = 0, failed = false, map, marks = {}, mini;
 
+/* ---------- sound: tiny Web Audio synth, no files ---------- */
+const sfx = (() => {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ctx, master, noise, last = 0, on = !reduce;
+  try { const s = localStorage.getItem('envSound'); if (s) on = s === 'on'; } catch { }
+  const init = () => {
+    if (!AC) return false;
+    if (!ctx) {
+      ctx = new AC(); master = ctx.createGain(); master.gain.value = .4; master.connect(ctx.destination);
+      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return true;
+  };
+  const env = (g, t, a, dur, peak) => { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + dur); };
+  const hiss = (t, dur, f0, f1, q, peak) => {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noise; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(g, t, dur * .25, dur, peak); s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * .5, dur + .05);
+  };
+  const tone = (t, f0, f1, dur, peak, type = 'sine') => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(g, t, .004, dur, peak); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .02);
+  };
+  const kinds = {
+    open: t => { tone(t, 95, 45, .22, .9); hiss(t + .05, .5, 1400, 3200, .8, .22); },
+    select: t => { hiss(t, .14, 3500, 1200, .7, .28); tone(t + .02, 1900, 1500, .03, .12, 'triangle'); },
+    turn: t => hiss(t, .32, 700, 2600, .6, .3),
+    close: t => { hiss(t, .12, 1800, 700, .8, .16); tone(t, 220, 140, .08, .18); }
+  };
+  return {
+    ok: !!AC, unlock: init, get on() { return on; },
+    set(v) { on = v; try { localStorage.setItem('envSound', v ? 'on' : 'off'); } catch { } },
+    play(k) {
+      if (!on || !AC) return; const n = performance.now(); if (n - last < 90) return; last = n;
+      try { if (init()) kinds[k](ctx.currentTime + .005); } catch { }
+    }
+  };
+})();
+const syncSnd = () => { $('#snd').setAttribute('aria-pressed', sfx.on); $('#sndTxt').textContent = sfx.on ? 'Suara nyala' : 'Suara mati'; };
+if (!sfx.ok) $('#snd').hidden = true; else syncSnd();
+$('#snd').onclick = () => { sfx.set(!sfx.on); syncSnd(); if (sfx.on) { sfx.unlock(); sfx.play('select'); } };
+
 /* ---------- book ---------- */
 function setOpen() { book.classList.add('open'); $('#spread').inert = false; $('#cover').inert = true; }
 if (sel) { book.classList.add('instant'); setOpen(); requestAnimationFrame(() => requestAnimationFrame(() => book.classList.remove('instant'))); }
-$('#openBtn').onclick = () => { setOpen(); setTimeout(() => $('#hl').focus({ preventScroll: true }), reduce ? 0 : 900); };
+$('#openBtn').onclick = () => {
+  sfx.play('open'); book.classList.add('settle');
+  setTimeout(setOpen, reduce ? 0 : 90);
+  setTimeout(() => $('#hl').focus({ preventScroll: true }), reduce ? 0 : 1150);
+};
 
 /* ---------- data ---------- */
 fetch('trees.json', { cache: 'no-cache' })
@@ -67,27 +119,38 @@ fetch('trees.json', { cache: 'no-cache' })
   }, () => { failed = true; drawCar(); drawPage(); });
 drawCar(); drawPage();
 
-/* ---------- carousel (left page) ---------- */
+/* ---------- specimen binder (left page, vertical) ---------- */
 function drawCar() {
   const box = $('#car'), raw_q = $('#q').value.trim(), f = raw_q.toLowerCase();
   if (!trees) { box.innerHTML = failed ? '<p class="msg err" style="margin-top:16px">Data pohon tidak bisa dimuat.</p>' : '<div class="sk" style="height:250px;margin-top:16px"></div>'; return; }
   if (!trees.length) { box.innerHTML = '<p class="msg" style="margin-top:16px">Belum ada pohon tercatat. Tambahkan lewat admin.html.</p>'; return; }
   const hit = trees.filter(t => `${t.name} ${t.sci} ${t.id}`.toLowerCase().includes(f));
-  box.innerHTML = hit.length ? html`<div class="car-bar"><span id="cnt"></span><span>
-      <button class="nav" type="button" data-s="-1" aria-label="Geser ke kiri">‹</button>
-      <button class="nav" type="button" data-s="1" aria-label="Geser ke kanan">›</button></span></div>
-    <ul class="track" aria-label="Koleksi pohon">${each(hit, t => html`<li><button class="tc" type="button" data-id="${t.id}" aria-current="${t.id === sel}">
+  box.innerHTML = hit.length ? html`<p class="car-bar" id="cnt"></p>
+    <ul class="binder" id="binder" aria-label="Indeks spesimen pohon">${each(hit, t => html`<li><button class="rec" type="button" data-id="${t.id}" aria-current="${t.id === sel}">
       ${t.photo ? raw(html`<img class="im" src="${t.photo}" alt="">`) : raw(html`<span class="im">${t.id}</span>`)}
-      <span class="nm">${t.name}</span><span class="sc">${t.sci}</span>
-      <span class="co">${t.c ? fmtEst(t.c.co2) + ' CO₂e' : 'Belum diukur'}</span></button></li>`)}</ul>`
+      <span><span class="nm">${t.name}</span><span class="sc">${t.sci}</span>
+      <span class="co"><b>${t.id}</b> · ${t.c ? fmtEst(t.c.co2) + ' CO₂e' : 'Belum diukur'}</span></span></button></li>`)}</ul>`
     : html`<p class="msg" style="margin-top:16px">Tidak ada pohon yang cocok dengan “${raw_q}”.</p>`;
-  const tr = $('.track'); if (tr) { tr.onscroll = count; count(); }
+  binderInfo(); keepInView();
 }
-function count() {
-  const tr = $('.track'), c = $('#cnt'); if (!tr || !c) return;
-  const w = tr.firstElementChild.offsetWidth + 16;
-  c.textContent = `Pohon ${Math.min(Math.round(tr.scrollLeft / w) + 1, tr.children.length)} dari ${tr.children.length}`;
+function binderInfo() {
+  const c = $('#cnt'); if (!c) return;
+  const r = [...document.querySelectorAll('.rec')], i = r.findIndex(x => x.dataset.id === sel);
+  c.textContent = i < 0 ? `${r.length} entri` : `Entri ${i + 1} dari ${r.length}`;
 }
+// keep the selected record centred inside the binder (only when the binder itself scrolls)
+function keepInView() {
+  const b = $('#binder'), r = $('.rec[aria-current=true]');
+  if (!b || !r || b.scrollHeight <= b.clientHeight) return;
+  b.scrollTo({ top: r.parentElement.offsetTop - (b.clientHeight - r.offsetHeight) / 2, behavior: reduce ? 'auto' : 'smooth' });
+}
+// Up/Down/Home/End move between records
+$('#car').onkeydown = e => {
+  if (!e.target.classList.contains('rec') || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const r = [...document.querySelectorAll('.rec')], i = r.indexOf(e.target);
+  r[e.key === 'Home' ? 0 : e.key === 'End' ? r.length - 1 : Math.max(0, Math.min(r.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+};
 $('#q').oninput = drawCar;
 
 /* ---------- right page: introduction or entry ---------- */
@@ -147,26 +210,28 @@ function mountMini(t) {
 }
 function backToCollection() {
   if (narrow()) $('.page-l').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-  ($('.tc[aria-current=true]') || $('#hl')).focus({ preventScroll: narrow() });
+  ($('.rec[aria-current=true]') || $('#hl')).focus({ preventScroll: narrow() });
 }
-function drawPage() {
+function drawPage(dir = 'next') {
   const t = trees?.find(x => x.id === sel);
   if (mini) { mini.remove(); mini = null; }
   right.innerHTML = !trees
     ? (failed ? '<p class="msg err">Data pohon tidak bisa dimuat. Buka situs lewat alamat web dan pastikan trees.json satu folder dengan index.html.</p>'
       : '<div class="sk" style="height:56px"></div><div class="sk" style="height:320px;margin-top:16px"></div>')
     : t ? entry(t) : intro();
-  if (trees) { right.classList.remove('turn'); void right.offsetWidth; right.classList.add('turn'); }
+  if (trees) { right.classList.remove('turn-next', 'turn-prev'); void right.offsetWidth; right.classList.add('turn-' + dir); }
   document.title = t ? `${t.name} (${t.sci}) | Ensiklopedia Pohon` : 'Ensiklopedia Pohon Sekolah';
   if (t) mountMini(t);
 }
-function pick(id) {
+function pick(id, how) {
+  const a = trees.findIndex(t => t.id === sel), b = trees.findIndex(t => t.id === id);
   sel = id; missing = null;
   history.replaceState(null, '', id ? '?id=' + encodeURIComponent(id) : location.pathname);
-  drawPage();
-  document.querySelectorAll('.tc').forEach(b => b.setAttribute('aria-current', b.dataset.id === sel));
-  $('.tc[aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
-  $('#live').textContent = trees.find(t => t.id === id)?.name ? 'Menampilkan ' + trees.find(t => t.id === id).name : '';
+  drawPage(b >= a ? 'next' : 'prev');
+  document.querySelectorAll('.rec').forEach(r => r.setAttribute('aria-current', r.dataset.id === sel));
+  binderInfo(); keepInView();
+  $('#live').textContent = trees[b]?.name ? 'Menampilkan ' + trees[b].name : '';
+  if (how === 'select') { sfx.play('select'); setTimeout(() => sfx.play('turn'), 150); } else if (how) sfx.play('turn');
   syncWins();
   if (narrow()) right.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
@@ -190,7 +255,7 @@ function win(id, title, body, live, after) {
       hd.onpointermove = m => { el.style.left = Math.min(innerWidth - 120, Math.max(0, m.clientX - dx)) + 'px'; el.style.top = Math.min(innerHeight - 48, Math.max(0, m.clientY - dy)) + 'px'; };
       hd.onpointerup = () => { hd.onpointermove = hd.onpointerup = null; };
     };
-    const close = () => { el.hidden = true; el.opener?.focus(); };
+    const close = () => { el.hidden = true; sfx.play('close'); el.opener?.focus(); };
     el.querySelector('.x').onclick = close;
     el.onkeydown = e => e.key === 'Escape' && close();
     el.onpointerdown = () => el.style.zIndex = ++z;
@@ -230,7 +295,7 @@ function mountMap() {
   const pts = trees.filter(hasPos);
   map = L.map(el, { scrollWheelZoom: false });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
-  pts.forEach(t => marks[t.id] = L.circleMarker(pos(t), { weight: 3, color: '#2a1d12', fillOpacity: 1 }).addTo(map).bindTooltip(t.name).on('click', () => pick(t.id)));
+  pts.forEach(t => marks[t.id] = L.circleMarker(pos(t), { weight: 3, color: '#2a1d12', fillOpacity: 1 }).addTo(map).bindTooltip(t.name).on('click', () => pick(t.id, 'select')));
   setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(pts.map(pos)).pad(.4), { maxZoom: 18 }); paintMap(); }, 60);
 }
 function paintMap() {
@@ -248,11 +313,10 @@ const openers = {
 
 /* ---------- one click handler for everything ---------- */
 document.addEventListener('click', e => {
-  const id = e.target.closest('[data-id]'), op = e.target.closest('[data-open]'), sc = e.target.closest('[data-s]');
+  const id = e.target.closest('[data-id]'), op = e.target.closest('[data-open]');
   if (e.target.closest('[data-back]')) backToCollection();
-  else if (id) pick(id.dataset.id);
+  else if (id) pick(id.dataset.id, id.classList.contains('rec') ? 'select' : 'turn');
   else if (op) op.dataset.open === 'map' ? openMap() : openers[op.dataset.open]();
-  else if (sc) { const tr = $('.track'); tr.scrollBy({ left: sc.dataset.s * (tr.firstElementChild.offsetWidth + 16) * 1.5, behavior: reduce ? 'auto' : 'smooth' }); }
 });
 </script>
 </body>
