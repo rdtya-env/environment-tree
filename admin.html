@@ -92,7 +92,7 @@ function sync() {
 }
 function est() {
   const c = estimateCarbon(read());
-  $('#est').innerHTML = c ? html`Estimasi karbon tersimpan: <b>${fmtKg(c.co2)} CO₂e</b> (karbon: ${fmtKg(c.carbon)})` : 'Isi tinggi dan diameter batang untuk melihat estimasi karbon.';
+  $('#est').innerHTML = c ? html`Estimasi karbon tersimpan: <b>${fmtEst(c.co2)} CO₂e</b> (karbon: ${fmtEst(c.carbon)})${c.assumedRho ? ' Massa jenis kayu kosong, dihitung dengan asumsi 0,6 g/cm³.' : ''}` : (carbonIssue(read()) || 'Isi tinggi dan diameter batang untuk melihat estimasi karbon.');
 }
 function setPhoto(s) { photo = s; $('#prev').hidden = $('#rmphoto').hidden = !s; $('#prev').src = s || ''; }
 function openTree(t, fresh) {

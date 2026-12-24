@@ -16,7 +16,9 @@
     <div class="cover" id="cover">
       <div class="face front">
         <svg class="rings" viewBox="0 0 170 170" aria-hidden="true" focusable="false"><g stroke-width="1.6"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="66" opacity=".85"/><circle cx="85" cy="85" r="55"/><circle cx="85" cy="85" r="43" opacity=".8"/><circle cx="85" cy="85" r="32"/><circle cx="85" cy="85" r="21" opacity=".8"/><circle cx="85" cy="85" r="10"/></g></svg>
+        <p class="kick">EnviroTree | Dokumentasi flora kampus</p>
         <h1>Ensiklopedia Pohon Sekolah</h1>
+        <hr class="rule">
         <p class="sch" id="school"></p>
         <button class="gold" id="openBtn" type="button">Buka buku</button>
       </div>
@@ -45,7 +47,7 @@
 const $ = s => document.querySelector(s), book = $('#book'), right = $('#right');
 const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches, narrow = () => innerWidth < 900;
 const pos = t => [t.lat, t.lng].map(parseFloat), hasPos = t => pos(t).every(isFinite);
-let trees = null, sel = new URLSearchParams(location.search).get('id'), missing = null, total = 0, failed = false, map, marks = {};
+let trees = null, sel = new URLSearchParams(location.search).get('id'), missing = null, total = 0, failed = false, map, marks = {}, mini;
 
 /* ---------- book ---------- */
 function setOpen() { book.classList.add('open'); $('#spread').inert = false; $('#cover').inert = true; }
@@ -77,7 +79,7 @@ function drawCar() {
     <ul class="track" aria-label="Koleksi pohon">${each(hit, t => html`<li><button class="tc" type="button" data-id="${t.id}" aria-current="${t.id === sel}">
       ${t.photo ? raw(html`<img class="im" src="${t.photo}" alt="">`) : raw(html`<span class="im">${t.id}</span>`)}
       <span class="nm">${t.name}</span><span class="sc">${t.sci}</span>
-      <span class="co">${t.c ? fmtKg(t.c.co2) + ' CO₂e' : 'Belum diukur'}</span></button></li>`)}</ul>`
+      <span class="co">${t.c ? fmtEst(t.c.co2) + ' CO₂e' : 'Belum diukur'}</span></button></li>`)}</ul>`
     : html`<p class="msg" style="margin-top:16px">Tidak ada pohon yang cocok dengan “${raw_q}”.</p>`;
   const tr = $('.track'); if (tr) { tr.onscroll = count; count(); }
 }
@@ -92,37 +94,71 @@ $('#q').oninput = drawCar;
 function intro() {
   return html`<p class="run"><span>Pengantar</span><span>Ensiklopedia</span></p>
   <h2>Selamat datang di ensiklopedia pohon sekolah kita.</h2>
-  <p class="lead" style="margin-top:14px">${trees.length} pohon tercatat${total ? raw(html`, menyimpan sekitar <b class="hl">${fmtKg(total)} CO₂e</b>`) : ''}.</p>
+  <p class="lead" style="margin-top:14px">${trees.length} pohon tercatat${total ? raw(html`, menyimpan sekitar <b class="hl">${fmtEst(total)} CO₂e</b>`) : ''}.</p>
   ${missing ? raw(html`<p class="msg err" style="margin:14px 0">Pohon dengan kode ${missing} tidak ditemukan. Pilih dari koleksi.</p>`) : ''}
   <p style="margin-top:14px">Setiap pohon punya label QR. Pindai labelnya, atau pilih satu pohon dari koleksi, dan halaman ini berubah menjadi entri tentang pohon itu.</p>
   <div class="acts"><button class="btn pri" type="button" data-open="map">Buka peta kampus</button><button class="btn" type="button" data-open="method">Cara menghitung karbon</button></div>
   <p class="folio">Pengantar</p>`;
 }
+const NA = raw('<span class="na">Belum dicatat</span>');
+const val = (v, unit) => { const n = num(v); return n === null ? NA : n.toLocaleString('id-ID') + unit; };
 function entry(t) {
   const c = t.c, i = trees.indexOf(t), pv = trees[i - 1], nx = trees[i + 1], share = c && total ? c.co2 / total * 100 : 0;
-  const ben = String(t.benefits || '').split('\n').map(s => s.trim()).filter(Boolean);
-  const fact = (k, v) => v ? raw(html`<div><dt>${k}</dt><dd>${v}</dd></div>`) : '';
-  return html`<p class="run"><span>Entri ${t.id}</span><span>${t.family || ''}</span></p>
-  ${t.photo ? raw(html`<div class="plate"><img src="${t.photo}" alt="Foto pohon ${t.name}"></div>`) : raw('<div class="plate empty">Foto belum ditambahkan</div>')}
-  <h2 class="nameh">${t.name}</h2><p class="sci">${t.sci}</p>
-  ${c ? raw(html`<div class="carbon"><div class="n">${fmtKg(c.co2)}</div><p>CO₂ tersimpan di batang, cabang, daun, dan akar pohon ini (estimasi).</p>
-    <div class="share" role="img" aria-label="${Math.round(share)} persen dari total"><i style="width:${Math.max(2, share)}%"></i></div>
-    <p>${share < 1 ? 'Kurang dari 1' : Math.round(share) + '%'} dari total karbon seluruh pohon yang tercatat.</p></div>`)
-    : raw('<p class="msg" style="margin-top:20px">Estimasi karbon belum tersedia karena tinggi atau diameter batang belum diisi.</p>')}
-  <dl>${fact('Tinggi', t.heightM && t.heightM + ' m')}${fact('Diameter batang', t.dbhCm && t.dbhCm + ' cm (setinggi dada)')}${fact('Karbon (C)', c && fmtKg(c.carbon))}</dl>
-  ${ben.length ? raw(html`<h3>Manfaat ekologis</h3><ul class="ben">${each(ben, b => html`<li>${b}</li>`)}</ul>`) : ''}
-  <div class="acts"><button class="btn pri" type="button" data-open="map" ${hasPos(t) ? '' : 'disabled title="Lokasi belum dicatat"'}>Lihat di peta</button><button class="btn" type="button" data-open="method">Cara menghitung</button></div>
-  <nav class="pn" aria-label="Entri lain">${pv ? raw(html`<button class="lnk" type="button" data-id="${pv.id}">Sebelumnya: ${pv.name}</button>`) : raw('<span></span>')}${nx ? raw(html`<button class="lnk" type="button" data-id="${nx.id}">Berikutnya: ${nx.name}</button>`) : ''}</nav>
-  <p class="folio">${t.id}</p>`;
+  const ben = String(t.benefits || '').split('\n').map(s => s.trim()).filter(Boolean), p = pos(t);
+  const row = (k, v) => raw(html`<div><dt>${k}</dt><dd>${v}</dd></div>`);
+  return html`<p class="run"><span>Entri ${t.id}</span><span>${i + 1} dari ${trees.length}</span></p>
+  <div class="ident">
+    ${t.photo ? raw(html`<div class="plate"><img src="${t.photo}" alt="Foto pohon ${t.name}"></div>`) : raw('<div class="plate empty">Foto belum ditambahkan</div>')}
+    <h2 class="nameh">${t.name}</h2><p class="sci">${t.sci}</p>
+    <p class="code"><span class="chip">Kode ${t.id}</span></p>
+  </div>
+  ${t.family || ben.length ? raw(html`<section class="sec"><h3>Botani dan manfaat ekologis</h3>
+    ${t.family ? raw(html`<dl>${row('Famili', t.family)}</dl>`) : ''}
+    ${ben.length ? raw(html`<ul class="ben">${each(ben, b => html`<li>${b}</li>`)}</ul>`) : ''}</section>`) : ''}
+  <section class="sec"><h3>Pengukuran</h3>
+    <dl class="meas">${row('Tinggi', val(t.heightM, ' m'))}${row('Diameter batang (DBH)', val(t.dbhCm, ' cm'))}${row('Massa jenis kayu', val(t.woodDensity, ' g/cm³'))}${row('Koordinat', hasPos(t) ? p.map(x => x.toFixed(6)).join(', ') : NA)}</dl>
+    <p class="hint">DBH diukur setinggi dada (1,3 m).</p></section>
+  <section class="sec"><h3>Estimasi karbon</h3>
+    ${c ? raw(html`<div class="carbon"><div class="n">${fmtEst(c.co2)}</div><p>CO₂ ekuivalen yang diperkirakan tersimpan di seluruh biomassa pohon ini.</p>
+      <div class="share" role="img" aria-label="${Math.round(share)} persen dari total"><i style="width:${Math.max(2, share)}%"></i></div>
+      <p>${share < 1 ? 'Kurang dari 1' : Math.round(share) + '%'} dari total estimasi karbon seluruh pohon yang tercatat.</p></div>
+      <table class="data"><caption>Estimasi berbasis model, bukan pengukuran langsung.</caption>
+        <thead><tr><th scope="col">Komponen</th><th scope="col">Estimasi</th></tr></thead>
+        <tbody><tr><th scope="row">Biomassa di atas tanah</th><td>${fmtEst(c.agb)}</td></tr>
+        <tr><th scope="row">Biomassa total (dengan akar)</th><td>${fmtEst(c.biomass)}</td></tr>
+        <tr><th scope="row">Karbon (C)</th><td>${fmtEst(c.carbon)}</td></tr>
+        <tr><th scope="row">CO₂ ekuivalen</th><td>${fmtEst(c.co2)}</td></tr></tbody></table>
+      ${c.assumedRho ? raw('<p class="assume">Massa jenis kayu pohon ini belum dicatat, jadi dihitung dengan asumsi 0,6 g/cm³. Angka bisa meleset jika kayunya jauh lebih ringan atau lebih berat.</p>') : ''}`)
+      : raw(html`<p class="msg">${carbonIssue(t)}</p>`)}
+    <p style="margin-top:10px"><button class="lnk" type="button" data-open="method">Pelajari asumsi dan keterbatasan</button></p></section>
+  <section class="sec"><h3>Lokasi di kampus</h3>
+    ${hasPos(t) ? raw(html`<div class="mini" id="mini" role="img" aria-label="Pratinjau lokasi ${t.name}"></div><button class="btn pri" type="button" data-open="map">Buka peta kampus</button>`)
+      : raw('<p class="msg">Lokasi pohon ini belum dicatat.</p>')}</section>
+  <nav class="pn" aria-label="Navigasi entri">${pv ? raw(html`<button class="lnk" type="button" data-id="${pv.id}">Sebelumnya: ${pv.name}</button>`) : raw('<span></span>')}<button class="lnk" type="button" data-back>Kembali ke koleksi</button>${nx ? raw(html`<button class="lnk" type="button" data-id="${nx.id}">Berikutnya: ${nx.name}</button>`) : ''}</nav>
+  <p class="folio">${t.id} · Entri ${i + 1} dari ${trees.length}</p>`;
+}
+function mountMini(t) {
+  const el = $('#mini'); if (!el) return;
+  if (!window.L) { el.outerHTML = '<p class="hint">Pratinjau peta tidak tersedia. Buka peta kampus untuk melihat lokasi.</p>'; return; }
+  mini = L.map(el, { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false }).setView(pos(t), 17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(mini);
+  L.circleMarker(pos(t), { radius: 10, weight: 3, color: '#2a1d12', fillColor: '#e6cf8e', fillOpacity: 1 }).addTo(mini);
+  mini.on('click', openMap);
+}
+function backToCollection() {
+  if (narrow()) $('.page-l').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  ($('.tc[aria-current=true]') || $('#hl')).focus({ preventScroll: narrow() });
 }
 function drawPage() {
   const t = trees?.find(x => x.id === sel);
+  if (mini) { mini.remove(); mini = null; }
   right.innerHTML = !trees
     ? (failed ? '<p class="msg err">Data pohon tidak bisa dimuat. Buka situs lewat alamat web dan pastikan trees.json satu folder dengan index.html.</p>'
       : '<div class="sk" style="height:56px"></div><div class="sk" style="height:320px;margin-top:16px"></div>')
     : t ? entry(t) : intro();
   if (trees) { right.classList.remove('turn'); void right.offsetWidth; right.classList.add('turn'); }
   document.title = t ? `${t.name} (${t.sci}) | Ensiklopedia Pohon` : 'Ensiklopedia Pohon Sekolah';
+  if (t) mountMini(t);
 }
 function pick(id) {
   sel = id; missing = null;
@@ -166,13 +202,22 @@ function win(id, title, body, live, after) {
 function methodBody() {
   const t = trees.find(x => x.id === sel), c = t?.c;
   const steps = [
-    ['Biomassa di atas tanah', 'Model Chave dkk. (2014) dari diameter batang, tinggi, dan massa jenis kayu.', c && fmtKg(c.agb)],
-    ['Akar', 'Ditambah sekitar 26% dari biomassa di atas tanah.', c && fmtKg(c.biomass) + ' total'],
-    ['Karbon', '47% dari biomassa kering adalah karbon (standar IPCC).', c && fmtKg(c.carbon)],
-    ['CO₂ ekuivalen', 'Karbon dikalikan 44/12.', c && fmtKg(c.co2)]];
-  return html`<p>Angka karbon dihitung dari ukuran pohon, bukan ditebak.</p>
+    ['Biomassa di atas tanah', 'Model Chave dkk. (2014): 0,0673 × (massa jenis × DBH² × tinggi) pangkat 0,976.', c && fmtEst(c.agb)],
+    ['Biomassa akar', 'Ditambah 26% dari biomassa di atas tanah, asumsi umum untuk hutan tropis.', c && fmtEst(c.biomass) + ' total'],
+    ['Karbon', '47% dari biomassa kering adalah karbon (nilai baku IPCC).', c && fmtEst(c.carbon)],
+    ['CO₂ ekuivalen', 'Karbon dikalikan 44/12.', c && fmtEst(c.co2)]];
+  return html`<p>Angka karbon dihitung dari ukuran pohon dengan model, bukan diukur langsung.</p>
   <ol class="steps">${each(steps, ([a, b, v]) => html`<li><b>${a}.</b> ${b}${v ? raw(html` <b class="hl">${t.name}: ${v}</b>`) : ''}</li>`)}</ol>
-  <p class="hint">${c ? 'Ini estimasi. Hasil sebenarnya bergantung pada spesies, umur, dan kondisi pohon.' : 'Pilih pohon yang sudah punya tinggi dan diameter untuk melihat angkanya.'}</p>`;
+  ${c ? '' : raw(html`<p class="hint">${t ? carbonIssue(t) : 'Pilih pohon untuk melihat angkanya.'}</p>`)}
+  <h4>Asumsi</h4>
+  <ul class="steps"><li>Persamaan adalah model umum pohon tropis, bukan kalibrasi khusus spesies atau lokasi ini.</li>
+    <li>Jika massa jenis kayu tidak dicatat, dipakai 0,6 g/cm³ dan hasilnya ditandai sebagai asumsi.${c?.assumedRho ? ' Berlaku untuk pohon ini.' : ''}</li>
+    <li>Angka dibulatkan ke 2 angka penting agar tidak tampak lebih teliti daripada modelnya.</li></ul>
+  <h4>Keterbatasan</h4>
+  <ul class="steps"><li>Ini perkiraan karbon yang tersimpan saat ini, bukan serapan per tahun.</li>
+    <li>Ketidakpastian untuk satu pohon bisa besar. Hasil lebih andal untuk jumlah banyak pohon.</li>
+    <li>Kesalahan mengukur tinggi dan DBH ikut terbawa ke hasil.</li></ul>
+  <p class="hint">Rujukan: Chave dkk. 2014, Global Change Biology 20(10):3177-3190. IPCC 2006 Guidelines (fraksi karbon 0,47).</p>`;
 }
 function mapBody() {
   return trees.some(hasPos)
@@ -195,6 +240,7 @@ function syncWins() {
   if (wins.method && !wins.method.hidden) wins.method.querySelector('.wb').innerHTML = methodBody();
   if (map) paintMap();
 }
+const openMap = () => { openers.map(); setTimeout(() => map && paintMap(), 120); };
 const openers = {
   method: () => win('method', 'Cara menghitung karbon', methodBody, true),
   map: () => win('map', 'Peta kampus', mapBody, false, mountMap)
@@ -203,8 +249,9 @@ const openers = {
 /* ---------- one click handler for everything ---------- */
 document.addEventListener('click', e => {
   const id = e.target.closest('[data-id]'), op = e.target.closest('[data-open]'), sc = e.target.closest('[data-s]');
-  if (id) pick(id.dataset.id);
-  else if (op) { openers[op.dataset.open](); if (op.dataset.open === 'map') setTimeout(() => map && paintMap(), 120); }
+  if (e.target.closest('[data-back]')) backToCollection();
+  else if (id) pick(id.dataset.id);
+  else if (op) op.dataset.open === 'map' ? openMap() : openers[op.dataset.open]();
   else if (sc) { const tr = $('.track'); tr.scrollBy({ left: sc.dataset.s * (tr.firstElementChild.offsetWidth + 16) * 1.5, behavior: reduce ? 'auto' : 'smooth' }); }
 });
 </script>
